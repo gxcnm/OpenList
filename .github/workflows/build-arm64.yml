@@ -78,15 +78,33 @@ jobs:
           }
           EOF
 
-      # ---- 手术点 4: handles 存根 + 删搜索文件 ----
-      - name: Patch 4 - stub handles & remove search files
+      # ---- 手术点 4: handles 存根（覆盖 router.go 全部引用）+ 保留 index.go ----
+      - name: Patch 4 - stub handles (all router refs)
         run: |
           cat > server/handles/offline_download.go <<'EOF'
           package handles
 
           import "github.com/gin-gonic/gin"
 
-          // minimal build: offline download stub
+          // minimal build: 离线下载/引擎配置接口全部存根
+
+          func SetAria2(c *gin.Context) {}
+
+          func SetQbittorrent(c *gin.Context) {}
+
+          func SetTransmission(c *gin.Context) {}
+
+          func Set115(c *gin.Context) {}
+
+          func Set115Open(c *gin.Context) {}
+
+          func SetPikPak(c *gin.Context) {}
+
+          func SetThunder(c *gin.Context) {}
+
+          func SetThunderX(c *gin.Context) {}
+
+          func SetThunderBrowser(c *gin.Context) {}
 
           func OfflineDownloadTools(c *gin.Context) {
               c.JSON(200, []string{})
@@ -109,8 +127,8 @@ jobs:
           }
           EOF
 
-          rm -f server/handles/index.go
-          rm -f internal/bootstrap/index.go
+          # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 等 5 个函数，
+          # 而 internal/search 包完好，index.go 照常编译。
 
       # ---- 手术点 5: FTP/SFTP/S3 服务栈整体移除（aws sdk / ftpserver / ssh 全 drop） ----
       - name: Patch 5 - remove ftp/sftp/s3 server stacks
@@ -138,10 +156,11 @@ jobs:
           import "github.com/gin-gonic/gin"
 
           // minimal build: S3 server stack removed (aws-sdk-go-v2 dropped)
+          // 注意：InitS3 由 router.go 自己定义，勿重复声明
 
           func S3(g *gin.RouterGroup) {}
 
-          func InitS3(g *gin.RouterGroup) {}
+          func S3Server(g *gin.RouterGroup) {}
           EOF
 
       # ---- 手术点 6: cmd/server.go 整文件重写（FTP/SFTP/S3 全部移除，无正则） ----
