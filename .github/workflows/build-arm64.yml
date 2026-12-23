@@ -72,16 +72,9 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          type AddUrlArgs struct {
-          	Url          string
-          	DstDirPath   string
-          	Tool         string
-          	DeletePolicy DeletePolicy
-          }
-
-          // minimal build: 离线引擎已移除，AddUrl 空实现
-          func (d *DownloadTask) AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
-          	return task.TaskExtensionInfo{}, nil
+          // minimal build: 离线引擎已移除，AddUrl 直接返回（AddUrlArgs 由 base.go 定义，勿重复声明）
+          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
+          	return nil, nil
           }
           EOF
 
