@@ -50,14 +50,39 @@ jobs:
           // minimal build: aria2/qbit/transmission/115_open engines removed
           EOF
 
-      # ---- 手术点 3: tool/add.go 掏空（切断 pikpak/thunder/qbit 等驱动导入） ----
-      - name: Patch 3 - tool/add.go emptied
+      # ---- 手术点 3: tool/add.go 掏空驱动注册，但保留类型定义 ----
+      - name: Patch 3 - tool/add.go types kept, engines removed
         run: |
           cat > internal/offline_download/tool/add.go <<'EOF'
           package tool
 
-          // minimal build: all offline engines removed
-          // (aria2/qbit/transmission/115_open/pikpak/thunder drivers dropped)
+          import (
+          	"context"
+
+          	"github.com/OpenListTeam/OpenList/v4/internal/task"
+          )
+
+          type DeletePolicy string
+
+          const (
+          	DeleteOnUploadSucceed DeletePolicy = "delete_on_upload_succeed"
+          	DeleteOnUploadFailed  DeletePolicy = "delete_on_upload_failed"
+          	DeleteNever           DeletePolicy = "delete_never"
+          	DeleteAlways          DeletePolicy = "delete_always"
+          	UploadDownloadStream  DeletePolicy = "upload_download_stream"
+          )
+
+          type AddUrlArgs struct {
+          	Url          string
+          	DstDirPath   string
+          	Tool         string
+          	DeletePolicy DeletePolicy
+          }
+
+          // minimal build: 离线引擎已移除，AddUrl 空实现
+          func (d *DownloadTask) AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
+          	return task.TaskExtensionInfo{}, nil
+          }
           EOF
 
       # ---- 手术点 4: handles 存根 + 删搜索文件 ----
