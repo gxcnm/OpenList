@@ -24,9 +24,9 @@ jobs:
 
       - name: Show patch plan
         run: |
-          echo "== 6 个手术点，不删任何目录 =="
+          echo "== 6 个手术点，不删任何目彿=="
 
-      # ---- 手术点 1: drivers/all.go 只留 115 ----
+      # ---- 手术炿1: drivers/all.go 只留 115 ----
       - name: Patch 1 - drivers/all.go only 115
         run: |
           cat > drivers/all.go <<'EOF'
@@ -41,7 +41,7 @@ jobs:
           func All() {}
           EOF
 
-      # ---- 手术点 2: offline_download 引擎全部移除（保留包名） ----
+      # ---- 手术炿2: offline_download 引擎全部移除（保留包名） ----
       - name: Patch 2 - offline_download engines removed
         run: |
           cat > internal/offline_download/all.go <<'EOF'
@@ -50,7 +50,7 @@ jobs:
           // minimal build: aria2/qbit/transmission/115_open engines removed
           EOF
 
-      # ---- 手术点 3: tool/add.go 掏空驱动注册，但保留类型定义 ----
+      # ---- 手术炿3: tool/add.go 掏空驱动注册，但保留类型定义 ----
       - name: Patch 3 - tool/add.go types kept, engines removed
         run: |
           cat > internal/offline_download/tool/add.go <<'EOF'
@@ -72,13 +72,12 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          // minimal build: 离线引擎已移除，AddUrl 直接返回（AddUrlArgs 由 base.go 定义，勿重复声明）
-          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
+          // minimal build: 离线引擎已移除，AddUrl 直接返回（AddUrlArgs 甿base.go 定义，勿重复声明＿          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
           	return nil, nil
           }
           EOF
 
-      # ---- 手术点 4: handles 存根（覆盖 router.go 全部引用）+ 保留 index.go ----
+      # ---- 手术炿4: handles 存根（覆盿router.go 全部引用＿ 保留 index.go ----
       - name: Patch 4 - stub handles (all router refs)
         run: |
           cat > server/handles/offline_download.go <<'EOF'
@@ -127,10 +126,9 @@ jobs:
           }
           EOF
 
-          # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 等 5 个函数，
-          # 而 internal/search 包完好，index.go 照常编译。
-
-      # ---- 手术点 5: FTP/SFTP/S3 服务栈整体移除（aws sdk / ftpserver / ssh 全 drop） ----
+          # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 筿5 个函数，
+          # 耿internal/search 包完好，index.go 照常编译〿
+      # ---- 手术炿5: FTP/SFTP/S3 服务栈整体移除（aws sdk / ftpserver / ssh 兿drop＿----
       - name: Patch 5 - remove ftp/sftp/s3 server stacks
         run: |
           cat > server/ftp.go <<'EOF'
@@ -156,14 +154,14 @@ jobs:
           import "github.com/gin-gonic/gin"
 
           // minimal build: S3 server stack removed (aws-sdk-go-v2 dropped)
-          // 注意：InitS3 由 router.go 自己定义，勿重复声明
+          // 注意：InitS3 甿router.go 自己定义，勿重复声明
 
           func S3(g *gin.RouterGroup) {}
 
           func S3Server(g *gin.RouterGroup) {}
           EOF
 
-      # ---- 手术点 6: cmd/server.go 整文件重写（FTP/SFTP/S3 全部移除，无正则） ----
+      # ---- 手术炿6: cmd/server.go 整文件重写（FTP/SFTP/S3 全部移除，无正则＿----
       - name: Patch 6 - rewrite cmd/server.go without ftp/sftp/s3
         run: |
           cat > cmd/server.go <<'EOF'
@@ -204,9 +202,9 @@ jobs:
           the address is defined in config file`,
           	Run: func(cmd *cobra.Command, args []string) {
           		Init()
-          		if config.Config.DelayedStart != 0 {
-          			utils.Log.Infof("delayed start for %d seconds", config.Config.DelayedStart)
-          			time.Sleep(time.Duration(config.Config.DelayedStart) * time.Second)
+          		if config.Conf.DelayedStart != 0 {
+          			utils.Log.Infof("delayed start for %d seconds", config.Conf.DelayedStart)
+          			time.Sleep(time.Duration(config.Conf.DelayedStart) * time.Second)
           		}
           		bootstrap.InitOfflineDownloadTools()
           		bootstrap.LoadStorages()
@@ -217,7 +215,7 @@ jobs:
           		r := gin.New()
 
           		// gin log
-          		if config.Config.Log.Filter.Enable {
+          		if config.Conf.Log.Filter.Enable {
           			r.Use(middlewares.FilteredLogger())
           		} else {
           			r.Use(gin.LoggerWithWriter(logrus.StandardLogger().Out))
@@ -226,12 +224,12 @@ jobs:
 
           		server.Init(r)
           		var httpHandler http.Handler = r
-          		if config.Config.Scheme.EnableH2c {
+          		if config.Conf.Scheme.EnableH2c {
           			httpHandler = h2c.NewHandler(r, &http2.Server{})
           		}
           		var httpSrv, httpsSrv, unixSrv *http.Server
-          		if config.Config.Scheme.HttpPort != -1 {
-          			httpBase := fmt.Sprintf("%s:%d", config.Config.Scheme.Address, config.Config.Scheme.HttpPort)
+          		if config.Conf.Scheme.HttpPort != -1 {
+          			httpBase := fmt.Sprintf("%s:%d", config.Conf.Scheme.Address, config.Conf.Scheme.HttpPort)
           			fmt.Printf("start HTTP server @ %s\n", httpBase)
           			utils.Log.Infof("start HTTP server @ %s", httpBase)
           			httpSrv = &http.Server{Addr: httpBase, Handler: httpHandler}
@@ -242,33 +240,33 @@ jobs:
           				}
           			}()
           		}
-          		if config.Config.Scheme.HttpsPort != -1 {
-          			httpsBase := fmt.Sprintf("%s:%d", config.Config.Scheme.Address, config.Config.Scheme.HttpsPort)
+          		if config.Conf.Scheme.HttpsPort != -1 {
+          			httpsBase := fmt.Sprintf("%s:%d", config.Conf.Scheme.Address, config.Conf.Scheme.HttpsPort)
           			fmt.Printf("start HTTPS server @ %s\n", httpsBase)
           			utils.Log.Infof("start HTTPS server @ %s", httpsBase)
           			httpsSrv = &http.Server{Addr: httpsBase, Handler: r}
           			go func() {
-          				err := httpsSrv.ListenAndServeTLS(config.Config.Scheme.CertFile, config.Config.Scheme.KeyFile)
+          				err := httpsSrv.ListenAndServeTLS(config.Conf.Scheme.CertFile, config.Conf.Scheme.KeyFile)
           				if err != nil && !errors.Is(err, http.ErrServerClosed) {
           					utils.Log.Fatalf("failed to start https: %v", err)
           				}
           			}()
           		}
-          		if config.Config.Scheme.UnixFile != "" {
-          			fmt.Printf("start unix server @ %s\n", config.Config.Scheme.UnixFile)
-          			utils.Log.Infof("start unix server @ %s", config.Config.Scheme.UnixFile)
+          		if config.Conf.Scheme.UnixFile != "" {
+          			fmt.Printf("start unix server @ %s\n", config.Conf.Scheme.UnixFile)
+          			utils.Log.Infof("start unix server @ %s", config.Conf.Scheme.UnixFile)
           			unixSrv = &http.Server{Handler: httpHandler}
           			go func() {
-          				listener, err := net.Listen("unix", config.Config.Scheme.UnixFile)
+          				listener, err := net.Listen("unix", config.Conf.Scheme.UnixFile)
           				if err != nil {
           					utils.Log.Fatalf("failed to listen unix: %v", err)
           				}
           				// set socket file permission
-          				mode, err := strconv.ParseUint(config.Config.Scheme.UnixFilePerm, 8, 32)
+          				mode, err := strconv.ParseUint(config.Conf.Scheme.UnixFilePerm, 8, 32)
           				if err != nil {
           					utils.Log.Errorf("failed to parse socket file permission: %v", err)
           				} else {
-          					err = os.Chmod(config.Config.Scheme.UnixFile, os.FileMode(mode))
+          					err = os.Chmod(config.Conf.Scheme.UnixFile, os.FileMode(mode))
           					if err != nil {
           						utils.Log.Errorf("failed to chmod socket file: %v", err)
           					}
@@ -295,7 +293,7 @@ jobs:
           		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
           		defer cancel()
           		var wg sync.WaitGroup
-          		if config.Config.Scheme.HttpPort != -1 {
+          		if config.Conf.Scheme.HttpPort != -1 {
           			wg.Add(1)
           			go func() {
           				defer wg.Done()
@@ -304,7 +302,7 @@ jobs:
           				}
           			}()
           		}
-          		if config.Config.Scheme.HttpsPort != -1 {
+          		if config.Conf.Scheme.HttpsPort != -1 {
           			wg.Add(1)
           			go func() {
           				defer wg.Done()
@@ -313,7 +311,7 @@ jobs:
           				}
           			}()
           		}
-          		if config.Config.Scheme.UnixFile != "" {
+          		if config.Conf.Scheme.UnixFile != "" {
           			wg.Add(1)
           			go func() {
           				defer wg.Done()
@@ -342,8 +340,7 @@ jobs:
           	// serverCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
           }
 
-          // OutOpenListInit 输出启动命令以方便配置服务
-          func OutOpenListInit() {
+          // OutOpenListInit 输出启动命令以方便配置服势          func OutOpenListInit() {
           	var (
           		cmd  *cobra.Command
           		args []string
@@ -355,8 +352,10 @@ jobs:
       - name: Build (pure Go static, stripped)
         run: |
           set -e
-          # 纯 Go 项目：CGO_ENABLED=0 即全静态二进制，OpenWrt(musl) 上直接运行
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+          # 防呆：校验检出的源码树是干净皿v4.1.0（防旧损坏树混入＿          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 损坏（缺 DelayedStart），检出的是旧坏树＿; exit 1; }
+          grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go 不是 v4.1.0 版本＿; exit 1; }
+          echo "== 源码树校验通过（干净 v4.1.0＿="
+          # 线Go 项目：CGO_ENABLED=0 即全静态二进制，OpenWrt(musl) 上直接运衿          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
             go build -ldflags "-s -w -trimpath" -o openlist-arm64 .
           file openlist-arm64
           ls -lh openlist-arm64
