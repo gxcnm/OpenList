@@ -24,9 +24,9 @@ jobs:
 
       - name: Show patch plan
         run: |
-          echo "== 6 个手术点，不删任何目彿=="
+          echo "== 6 patches, no directory deletion =="
 
-      # ---- 手术炿1: drivers/all.go 只留 115 ----
+      # ---- Patch 1: drivers/all.go only 115 ----
       - name: Patch 1 - drivers/all.go only 115
         run: |
           cat > drivers/all.go <<'EOF'
@@ -41,7 +41,7 @@ jobs:
           func All() {}
           EOF
 
-      # ---- 手术炿2: offline_download 引擎全部移除（保留包名） ----
+      # ---- Patch 2: offline_download engines removed ----
       - name: Patch 2 - offline_download engines removed
         run: |
           cat > internal/offline_download/all.go <<'EOF'
@@ -50,7 +50,7 @@ jobs:
           // minimal build: aria2/qbit/transmission/115_open engines removed
           EOF
 
-      # ---- 手术炿3: tool/add.go 掏空驱动注册，但保留类型定义 ----
+      # ---- Patch 3: tool/add.go types kept, engines removed ----
       - name: Patch 3 - tool/add.go types kept, engines removed
         run: |
           cat > internal/offline_download/tool/add.go <<'EOF'
@@ -72,12 +72,14 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          // minimal build: 离线引擎已移除，AddUrl 直接返回（AddUrlArgs 甿base.go 定义，勿重复声明＿          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
+          // minimal build: offline engines removed, AddUrl returns nil
+          // (AddUrlArgs is defined in base.go, do not redeclare)
+          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
           	return nil, nil
           }
           EOF
 
-      # ---- 手术炿4: handles 存根（覆盿router.go 全部引用＿ 保留 index.go ----
+      # ---- Patch 4: stub handles (all router refs) ----
       - name: Patch 4 - stub handles (all router refs)
         run: |
           cat > server/handles/offline_download.go <<'EOF'
@@ -85,7 +87,7 @@ jobs:
 
           import "github.com/gin-gonic/gin"
 
-          // minimal build: 离线下载/引擎配置接口全部存根
+          // minimal build: offline download stubs
 
           func SetAria2(c *gin.Context) {}
 
@@ -126,9 +128,10 @@ jobs:
           }
           EOF
 
-          # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 筿5 个函数，
-          # 耿internal/search 包完好，index.go 照常编译〿
-      # ---- 手术炿5: FTP/SFTP/S3 服务栈整体移除（aws sdk / ftpserver / ssh 兿drop＿----
+          # Note: server/handles/index.go must NOT be deleted!
+          # router.go references BuildIndex etc, internal/search is intact.
+
+      # ---- Patch 5: remove ftp/sftp/s3 server stacks ----
       - name: Patch 5 - remove ftp/sftp/s3 server stacks
         run: |
           cat > server/ftp.go <<'EOF'
@@ -138,7 +141,7 @@ jobs:
 
           // minimal build: FTP server stack removed (ftpserver lib dropped)
 
-          // Ftp 空实现，路由保留占位
+          // Ftp empty impl, route placeholder kept
           func Ftp(g *gin.RouterGroup) {}
           EOF
 
@@ -154,14 +157,14 @@ jobs:
           import "github.com/gin-gonic/gin"
 
           // minimal build: S3 server stack removed (aws-sdk-go-v2 dropped)
-          // 注意：InitS3 甿router.go 自己定义，勿重复声明
+          // Note: InitS3 is defined by router.go, do not redeclare
 
           func S3(g *gin.RouterGroup) {}
 
           func S3Server(g *gin.RouterGroup) {}
           EOF
 
-      # ---- 手术炿6: cmd/server.go 整文件重写（FTP/SFTP/S3 全部移除，无正则＿----
+      # ---- Patch 6: rewrite cmd/server.go without ftp/sftp/s3 ----
       - name: Patch 6 - rewrite cmd/server.go without ftp/sftp/s3
         run: |
           cat > cmd/server.go <<'EOF'
@@ -340,7 +343,8 @@ jobs:
           	// serverCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
           }
 
-          // OutOpenListInit 输出启动命令以方便配置服势          func OutOpenListInit() {
+          // OutOpenListInit 输出启动命令以方便配置服务
+          func OutOpenListInit() {
           	var (
           		cmd  *cobra.Command
           		args []string
@@ -352,10 +356,12 @@ jobs:
       - name: Build (pure Go static, stripped)
         run: |
           set -e
-          # 防呆：校验检出的源码树是干净皿v4.1.0（防旧损坏树混入＿          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 损坏（缺 DelayedStart），检出的是旧坏树＿; exit 1; }
-          grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go 不是 v4.1.0 版本＿; exit 1; }
-          echo "== 源码树校验通过（干净 v4.1.0＿="
-          # 线Go 项目：CGO_ENABLED=0 即全静态二进制，OpenWrt(musl) 上直接运衿          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+          # Sanity check: verify clean v4.1.0 source tree
+          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf missing DelayedStart, old broken tree"; exit 1; }
+          grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go is not v4.1.0"; exit 1; }
+          echo "== Source tree check passed (clean v4.1.0) =="
+          # Pure Go: CGO_ENABLED=0 = fully static binary, runs on OpenWrt(musl)
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
             go build -ldflags "-s -w -trimpath" -o openlist-arm64 .
           file openlist-arm64
           ls -lh openlist-arm64
