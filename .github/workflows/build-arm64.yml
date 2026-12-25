@@ -10,7 +10,7 @@ on:
       compress:
         description: 'UPX compress binary (smaller flash, slower start)'
         required: false
-        default: 'false'
+        default: 'true'
 
 jobs:
   build:
@@ -354,6 +354,21 @@ jobs:
           	ServerCmd.Run(cmd, args)
           }
           EOF
+
+      - name: Fetch OpenList frontend (lite, embedded into binary)
+        run: |
+          set -e
+          pwd
+          test -d public || { echo "FATAL: not in OpenList repo root"; exit 1; }
+          rm -rf public/dist && mkdir -p public/dist
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/dist.tar.gz \
+            https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.1.0/openlist-frontend-dist-lite-v4.1.0.tar.gz
+          ls -lh /tmp/dist.tar.gz
+          tar -xzf /tmp/dist.tar.gz -C public/dist
+          rm -f public/dist/README.md
+          test -f public/dist/index.html || { echo "FATAL: index.html missing after extract"; exit 1; }
+          ls -la public/dist | head -20
+          echo "== frontend dist ready (lite v4.1.0) =="
 
       - name: Build (CGO + zig cross-compile, static, stripped)
         run: |
