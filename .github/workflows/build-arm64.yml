@@ -10,7 +10,7 @@ on:
       compress:
         description: 'UPX compress binary (smaller flash, slower start)'
         required: false
-        default: 'true'
+        default: 'false'
 
 jobs:
   build:
@@ -363,9 +363,11 @@ jobs:
           grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go is not v4.1.0"; exit 1; }
           echo "== Source tree check passed (clean v4.1.0) =="
           # Install zig (cross-platform C compiler, no musl needed)
-          wget -q https://github.com/ziglang/zig/releases/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz
-          tar xf zig-linux-x86_64-0.13.0.tar.xz
+          wget https://github.com/ziglang/zig/releases/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz || { echo "FATAL: zig download failed"; exit 1; }
+          tar xf zig-linux-x86_64-0.13.0.tar.xz || { echo "FATAL: zig extract failed"; exit 1; }
           ZIG="$PWD/zig-linux-x86_64-0.13.0/zig"
+          test -x "$ZIG" || { echo "FATAL: zig binary not found at $ZIG"; exit 1; }
+          echo "== zig installed: $ZIG =="
           # Create CC wrapper script (zig needs 'cc' subcommand)
           echo '#!/bin/bash' > /tmp/zigcc.sh
           echo "exec ${ZIG} cc -target aarch64-linux-musl \"\$@\"" >> /tmp/zigcc.sh
