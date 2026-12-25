@@ -355,16 +355,24 @@ jobs:
           }
           EOF
 
-      - name: Build (pure Go static, stripped)
+      - name: Build (CGO + zig cross-compile, static, stripped)
         run: |
           set -e
           # Sanity check: verify clean v4.1.0 source tree
           grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf missing DelayedStart, old broken tree"; exit 1; }
           grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go is not v4.1.0"; exit 1; }
           echo "== Source tree check passed (clean v4.1.0) =="
-          # Pure Go: CGO_ENABLED=0 = fully static binary, runs on OpenWrt(musl)
+          # Install zig (cross-platform C compiler, no musl needed)
+          wget -q https://github.com/ziglang/zig/releases/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz
+          tar xf zig-linux-x86_64-0.13.0.tar.xz
+          ZIG="$PWD/zig-linux-x86_64-0.13.0/zig"
+          # Create CC wrapper script (zig needs 'cc' subcommand)
+          echo '#!/bin/bash' > /tmp/zigcc.sh
+          echo "exec ${ZIG} cc -target aarch64-linux-musl \"\$@\"" >> /tmp/zigcc.sh
+          chmod +x /tmp/zigcc.sh
+          # CGO_ENABLED=1 for go-sqlite3, zig wrapper as CC for arm64 musl cross-compile
           CGO_ENABLED=1 GOOS=linux GOARCH=arm64 \
-            CC="zig cc -target aarch64-linux-musl" \
+            CC=/tmp/zigcc.sh \
             go build -trimpath -ldflags "-s -w" -o openlist-arm64 .
           file openlist-arm64
           ls -lh openlist-arm64
