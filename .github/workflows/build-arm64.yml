@@ -10,7 +10,7 @@ on:
       compress:
         description: 'UPX compress binary (smaller flash, slower start)'
         required: false
-        default: 'false'
+        default: 'true'
 
 jobs:
   build:
@@ -363,7 +363,8 @@ jobs:
           grep -q "type Config struct" internal/conf/config.go || { echo "FATAL: internal/conf/config.go is not v4.1.0"; exit 1; }
           echo "== Source tree check passed (clean v4.1.0) =="
           # Pure Go: CGO_ENABLED=0 = fully static binary, runs on OpenWrt(musl)
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+          CGO_ENABLED=1 GOOS=linux GOARCH=arm64 \
+            CC="zig cc -target aarch64-linux-musl" \
             go build -trimpath -ldflags "-s -w" -o openlist-arm64 .
           file openlist-arm64
           ls -lh openlist-arm64
