@@ -66,9 +66,8 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          // AddURLArgs 由 base.go 定义，此处不得重复声明。
-          // 离线下载引擎全部移除，返回空任务。
-          func AddURL(ctx context.Context, args *AddURLArgs) (task.TaskExtensionInfo, error) {
+          // 离线下载引擎全部移除，AddUrl 空实现（AddUrlArgs 在 base.go）
+          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
           	return nil, nil
           }
           EOF
