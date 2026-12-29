@@ -37,6 +37,23 @@ jobs:
           // same as _ import
           func All() {}
           EOF
+      - name: Patch 1b - prune non-115_open driver / offline-download / server sources
+        run: |
+          set -e
+          # 只保留 drivers/115_open 与 drivers/base，彻底删掉其余 85 个驱动源码
+          find drivers -mindepth 1 -maxdepth 1 -type d ! -name 115_open ! -name base -exec rm -rf {} +
+          find drivers -maxdepth 1 -type f ! -name all.go -delete
+          # 离线下载引擎目录全删（仅保留 tool 包与 stub 文件）
+          find internal/offline_download -mindepth 1 -maxdepth 1 -type d ! -name tool -exec rm -rf {} +
+          find internal/offline_download -maxdepth 1 -type f ! -name all.go -delete
+          # 不用的 server 子栈全删
+          rm -rf server/ftp.go server/sftp.go server/s3 server/ftp server/sftp server/webdav server/dav
+          # 防呆：确认 driver 包只剩 115_open + base
+          echo "== remaining drivers =="
+          ls drivers
+          test -d drivers/115_open
+          test -d drivers/base
+          test "$(find drivers -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2
       - name: Patch 2 - offline_download engines removed
         run: |
           cat > internal/offline_download/all.go <<'EOF'
@@ -47,6 +64,7 @@ jobs:
           EOF
       - name: Patch 3 - tool/add.go types kept, engines removed
         run: |
+          rm -f internal/offline_download/tool/add_test.go internal/offline_download/tool/transfer.go
           cat > internal/offline_download/tool/add.go <<'EOF'
           package tool
 
@@ -79,6 +97,7 @@ jobs:
           EOF
       - name: Patch 4 - stub handles (all router refs)
         run: |
+          rm -f server/handles/offline_download_test.go server/handles/ftp.go server/handles/sftp.go server/handles/s3.go
           cat > server/handles/offline_download.go <<'EOF'
           package handles
 
@@ -132,31 +151,6 @@ jobs:
           EOF
 
           # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 等，internal/search 完好。
-      - name: Patch 5 - remove ftp/sftp/s3 server stacks
-        run: |
-          cat > server/ftp.go <<'EOF'
-          package server
-
-          // minimal build: FTP server stack removed (ftpserverlib dropped)
-          EOF
-
-          cat > server/sftp.go <<'EOF'
-          package server
-
-          // minimal build: SFTP server stack removed (sftpd/crypto/ssh dropped)
-          EOF
-
-          cat > server/s3.go <<'EOF'
-          package server
-
-          import "github.com/gin-gonic/gin"
-
-          // minimal build: S3 server stack removed (gofakes3 dropped)
-          // 注意：InitS3 已由 router.go 定义，此处不得重复声明
-          func S3(g *gin.RouterGroup) {}
-
-          func S3Server(g *gin.RouterGroup) {}
-          EOF
       - name: Patch 6 - rewrite cmd/server.go without ftp/sftp/s3
         run: |
           cat > cmd/server.go <<'EOF'
@@ -344,32 +338,6 @@ jobs:
           	ServerCmd.Run(cmd, args)
           }
           EOF
-      - name: Patch 7 - remove FTP/SFTP refs from bootstrap/run.go (v4.2.7)
-        run: |
-          set -e
-          python3 - <<'PYEOF'
-          p = 'internal/bootstrap/run.go'
-          s = open(p).read()
-          s = s.replace('\t"github.com/OpenListTeam/sftpd-openlist"\n', '')
-          s = s.replace('\tftpserver "github.com/fclairamb/ftpserverlib"\n', '')
-          s = s.replace('\tftpDriver    *server.FtpMainDriver\n', '')
-          s = s.replace('\tftpServer    *ftpserver.FtpServer\n', '')
-          s = s.replace('\tsftpDriver   *server.SftpDriver\n', '')
-          s = s.replace('\tsftpServer   *sftpd.SftpServer\n', '')
-          start = s.index('\tif conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable {')
-          end = s.index('\trunning = true', start)
-          s = s[:start] + s[end:]
-          start = s.index('\tif conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable && ftpServer != nil {')
-          end = s.index('\twg.Wait()', start)
-          s = s[:start] + s[end:]
-          open(p, 'w').write(s)
-          PYEOF
-          if grep -qE 'ftpserverlib|sftpd-openlist|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)' internal/bootstrap/run.go; then
-            echo "FATAL: FTP/SFTP refs remain"
-            exit 1
-          fi
-          echo "== FTP/SFTP refs stripped from bootstrap/run.go =="
-
       - name: Fetch OpenList frontend (lite v4.2.7, embedded into binary)
         run: |
           set -e
@@ -392,12 +360,20 @@ jobs:
           grep -q "go 1.26.0" go.mod || { echo "FATAL: go.mod 不是 v4.2.7"; exit 1; }
           grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 缺少 DelayedStart"; exit 1; }
           grep -q '_ "github.com/OpenListTeam/OpenList/v4/drivers/115_open"' drivers/all.go || { echo "FATAL: drivers/all.go 缺少 115_open"; exit 1; }
-          echo "== Source tree check passed (clean v4.2.7) =="
+          test "$(find drivers -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2 || { echo "FATAL: extra drivers present"; exit 1; }
+          test -f public/dist/index.html || { echo "FATAL: frontend not embedded"; exit 1; }
+          echo "== Source tree check passed (clean v4.2.7, only 115_open driver) =="
 
           # v4.2.7 默认使用 glebarez/sqlite（modernc.org 纯 Go 实现），无需 CGO/zig
           # 强制 CGO_ENABLED=0，彻底避免 zig 链接器与 Go 1.27 外部链接的兼容问题
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
-            go build -trimpath -tags=jsoniter -ldflags "-s -w" -o openlist-arm64 .
+            go build -trimpath -tags=jsoniter -ldflags "-s -w \
+              -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.BuiltAt=$(date +%F\ %T\ %z)' \
+              -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.GitAuthor=The OpenList Projects Contributors <noreply@oplist.org>' \
+              -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.GitCommit=$(git rev-parse --short HEAD)' \
+              -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.Version=v4.2.7' \
+              -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.WebVersion=v4.2.7'" \
+              -o openlist-arm64 .
           file openlist-arm64
           if command -v readelf >/dev/null 2>&1; then
             if readelf -l openlist-arm64 | grep -q "Requesting program interpreter"; then
@@ -416,8 +392,13 @@ jobs:
       - name: UPX compress (optional)
         if: github.event.inputs.compress == 'true'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq upx-ucl >/dev/null
-          upx --best --lzma openlist-arm64
+          set -e
+          curl -fsSL --retry 3 -o /tmp/upx.tar.xz \
+            https://github.com/upx/upx/releases/download/v5.0.1/upx-5.0.1-arm64_linux.tar.xz
+          mkdir -p /tmp/upx && tar -xJf /tmp/upx.tar.xz -C /tmp/upx --strip-components=1
+          chmod +x /tmp/upx/upx
+          /tmp/upx/upx --best --lzma openlist-arm64
+          ./openlist-arm64 version
           ls -lh openlist-arm64
       - name: Create Release
         uses: softprops/action-gh-release@v2
