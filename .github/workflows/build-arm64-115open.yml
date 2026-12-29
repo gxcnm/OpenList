@@ -60,7 +60,7 @@ jobs:
           s = open(p).read()
           s = s.replace('\t"github.com/OpenListTeam/OpenList/v4/drivers/openlist"\n', '')
           a = s.index('\t\tif utils.SliceContains(skipDrivers, storage.Config().Name) {')
-          b = s.index('\n\t\tif !utils.SliceContains', a)
+          b = s.index('\n\tfor _, storage := range storages {', a + 1)
           s = s[:a] + '\t\t// minimal build: OpenList driver removed' + s[b:]
           open(p, 'w').write(s)
 
