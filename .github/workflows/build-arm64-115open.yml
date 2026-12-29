@@ -65,7 +65,7 @@ jobs:
               'func updateIgnorePaths(customIgnorePaths string) {\n',
               '\tignorePaths := make([]string, 0)\n',
               '\tif customIgnorePaths != "" {\n',
-              '\t\tignorePaths = append(ignorePaths, strings.Split(customIgnorePaths, "\n")...)\n',
+              '\t\tignorePaths = append(ignorePaths, strings.Split(customIgnorePaths, "\\n")...)\n',
               '\t}\n',
               '\tconf.SlicesMap[conf.IgnorePaths] = ignorePaths\n',
               '}\n',
@@ -123,6 +123,18 @@ jobs:
           }
 
           type DownloadTask struct{}
+
+          type ToolsMap map[string]Tool
+
+          var Tools ToolsMap = make(ToolsMap)
+
+          func (t ToolsMap) Items() []model.SettingItem {
+          	var items []model.SettingItem
+          	for _, tool := range t {
+          		items = append(items, tool.Items()...)
+          	}
+          	return items
+          }
 
           type Tool interface {
           	Name() string
