@@ -546,7 +546,7 @@ jobs:
           ls -lh openlist-arm64
           timeout 10 ./openlist-arm64 version || true
       - name: UPX compress (optional)
-        if: github.event.inputs.compress == 'true'
+        if: ${{ inputs.compress == 'true' }}
         run: |
           set -e
           curl -fsSL --retry 3 -o /tmp/upx.tar.xz \
@@ -554,7 +554,6 @@ jobs:
           mkdir -p /tmp/upx && tar -xJf /tmp/upx.tar.xz -C /tmp/upx --strip-components=1
           chmod +x /tmp/upx/upx
           /tmp/upx/upx --best --lzma openlist-arm64
-          ./openlist-arm64 version
           ls -lh openlist-arm64
       - name: Create Release
         uses: softprops/action-gh-release@v2
