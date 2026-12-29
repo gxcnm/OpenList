@@ -345,7 +345,7 @@ jobs:
           test -d public || { echo "FATAL: not in OpenList repo root"; exit 1; }
           rm -rf public/dist && mkdir -p public/dist
           curl -fsSL --retry 3 --retry-delay 2 -o /tmp/dist.tar.gz \
-            https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.1.0/openlist-frontend-dist-lite-v4.2.7.tar.gz
+            https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.2.7/openlist-frontend-dist-lite-v4.2.7.tar.gz
           ls -lh /tmp/dist.tar.gz
           tar -xzf /tmp/dist.tar.gz -C public/dist
           rm -f public/dist/README.md
@@ -356,10 +356,11 @@ jobs:
       - name: Build (CGO + zig cross-compile, static, stripped)
         run: |
           set -e
-          # ---- 防呆：校验检出源码为干净 v4.1.0 ----
-          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 不是 v4.1.0"; exit 1; }
+          # ---- 防呆：校验检出源码为干净 v4.2.7 ----
+          grep -q "go 1.26.0" go.mod || { echo "FATAL: go.mod 不是 v4.2.7"; exit 1; }
+          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 缺少 DelayedStart"; exit 1; }
           grep -q '_ "github.com/OpenListTeam/OpenList/v4/drivers/115_open"' drivers/all.go || { echo "FATAL: drivers/all.go 缺少 115_open"; exit 1; }
-          echo "== Source tree check passed (clean v4.1.0) =="
+          echo "== Source tree check passed (clean v4.2.7) =="
 
           # ---- 安装 zig 0.13.0（自带 musl libc，无需 apt 装 musl 工具链）----
           wget -q https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz || { echo "FATAL: zig download failed"; exit 1; }
