@@ -550,7 +550,7 @@ jobs:
         run: |
           set -e
           curl -fsSL --retry 3 -o /tmp/upx.tar.xz \
-            https://github.com/upx/upx/releases/download/v5.0.1/upx-5.0.1-arm64_linux.tar.xz
+            https://github.com/upx/upx/releases/download/v5.0.1/upx-5.0.1-amd64_linux.tar.xz
           mkdir -p /tmp/upx && tar -xJf /tmp/upx.tar.xz -C /tmp/upx --strip-components=1
           chmod +x /tmp/upx/upx
           /tmp/upx/upx --best --lzma openlist-arm64
