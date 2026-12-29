@@ -134,9 +134,9 @@ jobs:
           	Err        error
           }
 
-          type DownloadTask struct{}
+          type DownloadTask struct{ tache.Base }
 
-          type TransferTask struct{}
+          type TransferTask struct{ tache.Base }
 
           // 离线下载引擎已移除，空任务管理器仅用于保持 bootstrap/task.go 与 server/handles/task.go 接口兼容
           var DownloadTaskManager *tache.Manager[*DownloadTask]
