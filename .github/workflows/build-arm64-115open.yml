@@ -363,7 +363,7 @@ jobs:
           end = s.index('\twg.Wait()', start)
           s = s[:start] + s[end:]
           open(p, 'w').write(s)
-PYEOF
+          PYEOF
           if grep -qE 'ftpserverlib|sftpd-openlist|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)' internal/bootstrap/run.go; then
             echo "FATAL: FTP/SFTP refs remain"
             exit 1
