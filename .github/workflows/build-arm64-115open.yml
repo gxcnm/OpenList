@@ -59,23 +59,11 @@ jobs:
           p = 'internal/search/util.go'
           lines = open(p).read().splitlines(True)
           lines = [l for l in lines if 'drivers/openlist' not in l]
-          out = []
-          i = 0
-          while i < len(lines):
-              if 'if utils.SliceContains(skipDrivers, storage.Config().Name) {' in lines[i]:
-                  out.append('\t\t// minimal build: OpenList driver removed\n')
-                  depth = 0
-                  i += 1
-                  while i < len(lines):
-                      depth += lines[i].count('{') - lines[i].count('}')
-                      if depth == 0:
-                          i += 1
-                          break
-                      i += 1
-                  continue
-              out.append(lines[i])
-              i += 1
-          open(p, 'w').write(''.join(out))
+          a = next(i for i, l in enumerate(lines) if 'if utils.SliceContains(skipDrivers, storage.Config().Name) {' in l)
+          # 块的结束行是与 a 同缩进的 '}'（跳过内部所有行）
+          b = next(i for i in range(a + 1, len(lines)) if lines[i] == '\t\t}\n')
+          lines[a:b + 1] = ['\t\t// minimal build: OpenList driver removed\n']
+          open(p, 'w').write(''.join(lines))
 
           p = 'server/handles/torrent.go'
           lines = open(p).read().splitlines(True)
@@ -99,9 +87,8 @@ jobs:
           // minimal build: all offline download engines removed
           // (aria2/qbit/transmission/115/115_open/pikpak/thunder etc.)
           EOF
-      - name: Patch 3 - tool/add.go types kept, engines removed
+      - name: Patch 3 - replace offline_download/tool with minimal stub
         run: |
-          rm -f internal/offline_download/tool/add_test.go internal/offline_download/tool/transfer.go
           cat > internal/offline_download/tool/add.go <<'EOF'
           package tool
 
@@ -132,6 +119,10 @@ jobs:
           	return ""
           }
           EOF
+          rm -f internal/offline_download/tool/add_test.go \
+                internal/offline_download/tool/download.go \
+                internal/offline_download/tool/transfer.go \
+                internal/offline_download/tool/tools.go
       - name: Patch 4 - stub handles (all router refs)
         run: |
           rm -f server/handles/offline_download_test.go server/handles/ftp.go server/handles/sftp.go server/handles/s3.go
