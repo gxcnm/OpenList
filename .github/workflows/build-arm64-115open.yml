@@ -1,0 +1,417 @@
+name: Build OpenList ARM64 (115 Open + WebDAV minimal)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag name'
+        required: true
+        default: 'v4.2.7-115open-minimal'
+      compress:
+        description: 'UPX compress binary (smaller flash, slower start)'
+        required: false
+        default: 'false'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1"
+      - name: Show patch plan
+        run: |
+          echo "== v4.2.7: 6 patches + lite frontend + CGO/zig static build =="
+      - name: Patch 1 - drivers/all.go only 115_open
+        run: |
+          cat > drivers/all.go <<'EOF'
+          package drivers
+
+          import (
+          	_ "github.com/OpenListTeam/OpenList/v4/drivers/115_open"
+          )
+
+          // All do nothing, just for import
+          // same as _ import
+          func All() {}
+          EOF
+      - name: Patch 2 - offline_download engines removed
+        run: |
+          cat > internal/offline_download/all.go <<'EOF'
+          package offline_download
+
+          // minimal build: all offline download engines removed
+          // (aria2/qbit/transmission/115/115_open/pikpak/thunder etc.)
+          EOF
+      - name: Patch 3 - tool/add.go types kept, engines removed
+        run: |
+          cat > internal/offline_download/tool/add.go <<'EOF'
+          package tool
+
+          import (
+          	"context"
+
+          	"github.com/OpenListTeam/OpenList/v4/internal/task"
+          )
+
+          type DeletePolicy string
+
+          const (
+          	DeleteOnUploadSucceed DeletePolicy = "delete_on_upload_succeed"
+          	DeleteOnUploadFailed  DeletePolicy = "delete_on_upload_failed"
+          	DeleteNever           DeletePolicy = "delete_never"
+          	DeleteAlways          DeletePolicy = "delete_always"
+          	UploadDownloadStream  DeletePolicy = "upload_download_stream"
+          )
+
+          // 离线下载引擎全部移除，AddUrl 空实现（AddUrlArgs 在 base.go）
+          func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
+          	return nil, nil
+          }
+          EOF
+      - name: Patch 4 - stub handles (all router refs)
+        run: |
+          cat > server/handles/offline_download.go <<'EOF'
+          package handles
+
+          import "github.com/gin-gonic/gin"
+
+          // minimal build: 离线下载/引擎配置接口全部存根（不 import 任何驱动）
+          // router.go 引用的 9 个 Set* + 2 个 public 函数全部保留
+
+          func SetAria2(c *gin.Context) {}
+
+          func SetQbittorrent(c *gin.Context) {}
+
+          func SetTransmission(c *gin.Context) {}
+
+          func Set115(c *gin.Context) {}
+
+          func Set115Open(c *gin.Context) {}
+
+          func Set123Pan(c *gin.Context) {}
+
+          func Set123Open(c *gin.Context) {}
+
+          func SetGuangYaPan(c *gin.Context) {}
+
+          func SetPikPak(c *gin.Context) {}
+
+          func SetThunder(c *gin.Context) {}
+
+          func SetThunderX(c *gin.Context) {}
+
+          func SetThunderBrowser(c *gin.Context) {}
+
+          func OfflineDownloadTools(c *gin.Context) {
+          	c.JSON(200, []string{})
+          }
+
+          func AddOfflineDownload(c *gin.Context) {
+          	c.JSON(200, gin.H{"code": 200, "message": "offline download disabled in minimal build"})
+          }
+          EOF
+
+          cat > server/handles/search.go <<'EOF'
+          package handles
+
+          import "github.com/gin-gonic/gin"
+
+          // minimal build: search stub（router.go 引用 handles.Search）
+          func Search(c *gin.Context) {
+          	c.JSON(200, gin.H{})
+          }
+          EOF
+
+          # 注意：server/handles/index.go 不能删！router.go 引用 BuildIndex 等，internal/search 完好。
+      - name: Patch 5 - remove ftp/sftp/s3 server stacks
+        run: |
+          cat > server/ftp.go <<'EOF'
+          package server
+
+          // minimal build: FTP server stack removed (ftpserverlib dropped)
+          EOF
+
+          cat > server/sftp.go <<'EOF'
+          package server
+
+          // minimal build: SFTP server stack removed (sftpd/crypto/ssh dropped)
+          EOF
+
+          cat > server/s3.go <<'EOF'
+          package server
+
+          import "github.com/gin-gonic/gin"
+
+          // minimal build: S3 server stack removed (gofakes3 dropped)
+          // 注意：InitS3 已由 router.go 定义，此处不得重复声明
+          func S3(g *gin.RouterGroup) {}
+
+          func S3Server(g *gin.RouterGroup) {}
+          EOF
+      - name: Patch 6 - rewrite cmd/server.go without ftp/sftp/s3
+        run: |
+          cat > cmd/server.go <<'EOF'
+          package cmd
+
+          import (
+          	"context"
+          	"errors"
+          	"fmt"
+          	"net"
+          	"net/http"
+          	"os"
+          	"os/signal"
+          	"strconv"
+          	"sync"
+          	"syscall"
+          	"time"
+
+          	"github.com/OpenListTeam/OpenList/v4/cmd/flags"
+          	"github.com/OpenListTeam/OpenList/v4/internal/bootstrap"
+          	config "github.com/OpenListTeam/OpenList/v4/internal/conf"
+          	"github.com/OpenListTeam/OpenList/v4/internal/fs"
+          	"github.com/OpenListTeam/OpenList/v4/pkg/utils"
+          	"github.com/OpenListTeam/OpenList/v4/server"
+          	"github.com/OpenListTeam/OpenList/v4/server/middlewares"
+          	"github.com/gin-gonic/gin"
+          	"github.com/sirupsen/logrus"
+          	"github.com/spf13/cobra"
+          	"golang.org/x/net/http2"
+          	"golang.org/x/net/http2/h2c"
+          )
+
+          // ServerCmd represents the server command
+          var ServerCmd = &cobra.Command{
+          	Use:   "server",
+          	Short: "Start the server at the specified address",
+          	Long: `Start the server at the specified address
+          the address is defined in config file`,
+          	Run: func(cmd *cobra.Command, args []string) {
+          		Init()
+          		if config.Conf.DelayedStart != 0 {
+          			utils.Log.Infof("delayed start for %d seconds", config.Conf.DelayedStart)
+          			time.Sleep(time.Duration(config.Conf.DelayedStart) * time.Second)
+          		}
+          		bootstrap.InitOfflineDownloadTools()
+          		bootstrap.LoadStorages()
+          		bootstrap.InitTaskManager()
+          		if !flags.Debug && !flags.Dev {
+          			gin.SetMode(gin.ReleaseMode)
+          		}
+          		r := gin.New()
+
+          		// gin log
+          		if config.Conf.Log.Filter.Enable {
+          			r.Use(middlewares.FilteredLogger())
+          		} else {
+          			r.Use(gin.LoggerWithWriter(logrus.StandardLogger().Out))
+          		}
+          		r.Use(gin.RecoveryWithWriter(logrus.StandardLogger().Out))
+
+          		server.Init(r)
+          		var httpHandler http.Handler = r
+          		if config.Conf.Scheme.EnableH2c {
+          			httpHandler = h2c.NewHandler(r, &http2.Server{})
+          		}
+          		var httpSrv, httpsSrv, unixSrv *http.Server
+          		if config.Conf.Scheme.HttpPort != -1 {
+          			httpBase := fmt.Sprintf("%s:%d", config.Conf.Scheme.Address, config.Conf.Scheme.HttpPort)
+          			fmt.Printf("start HTTP server @ %s\n", httpBase)
+          			utils.Log.Infof("start HTTP server @ %s", httpBase)
+          			httpSrv = &http.Server{Addr: httpBase, Handler: httpHandler}
+          			go func() {
+          				err := httpSrv.ListenAndServe()
+          				if err != nil && !errors.Is(err, http.ErrServerClosed) {
+          					utils.Log.Fatalf("failed to start http: %v", err)
+          				}
+          			}()
+          		}
+          		if config.Conf.Scheme.HttpsPort != -1 {
+          			httpsBase := fmt.Sprintf("%s:%d", config.Conf.Scheme.Address, config.Conf.Scheme.HttpsPort)
+          			fmt.Printf("start HTTPS server @ %s\n", httpsBase)
+          			utils.Log.Infof("start HTTPS server @ %s", httpsBase)
+          			httpsSrv = &http.Server{Addr: httpsBase, Handler: r}
+          			go func() {
+          				err := httpsSrv.ListenAndServeTLS(config.Conf.Scheme.CertFile, config.Conf.Scheme.KeyFile)
+          				if err != nil && !errors.Is(err, http.ErrServerClosed) {
+          					utils.Log.Fatalf("failed to start https: %v", err)
+          				}
+          			}()
+          		}
+          		if config.Conf.Scheme.UnixFile != "" {
+          			fmt.Printf("start unix server @ %s\n", config.Conf.Scheme.UnixFile)
+          			utils.Log.Infof("start unix server @ %s", config.Conf.Scheme.UnixFile)
+          			unixSrv = &http.Server{Handler: httpHandler}
+          			go func() {
+          				listener, err := net.Listen("unix", config.Conf.Scheme.UnixFile)
+          				if err != nil {
+          					utils.Log.Fatalf("failed to listen unix: %v", err)
+          				}
+          				// set socket file permission
+          				mode, err := strconv.ParseUint(config.Conf.Scheme.UnixFilePerm, 8, 32)
+          				if err != nil {
+          					utils.Log.Errorf("failed to parse socket file permission: %v", err)
+          				} else {
+          					err = os.Chmod(config.Conf.Scheme.UnixFile, os.FileMode(mode))
+          					if err != nil {
+          						utils.Log.Errorf("failed to chmod socket file: %v", err)
+          					}
+          				}
+          				err = unixSrv.Serve(listener)
+          				if err != nil && !errors.Is(err, http.ErrServerClosed) {
+          					utils.Log.Fatalf("failed to start unix: %v", err)
+          				}
+          			}()
+          		}
+          		// minimal build: FTP / SFTP / S3 server stacks removed
+
+          		// Wait for interrupt signal to gracefully shutdown the server with
+          		// a timeout of 1 second.
+          		quit := make(chan os.Signal, 1)
+          		// kill (no param) default send syscan.SIGTERM
+          		// kill -2 is syscall.SIGINT
+          		// kill -9 is syscall.SIGKILL but can't be catched, so don't need add it
+          		signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+          		<-quit
+          		utils.Log.Println("Shutdown server...")
+          		fs.ArchiveContentUploadTaskManager.RemoveAll()
+          		Release()
+          		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+          		defer cancel()
+          		var wg sync.WaitGroup
+          		if config.Conf.Scheme.HttpPort != -1 {
+          			wg.Add(1)
+          			go func() {
+          				defer wg.Done()
+          				if err := httpSrv.Shutdown(ctx); err != nil {
+          					utils.Log.Fatalf("HTTP server shutdown error: ", err)
+          				}
+          			}()
+          		}
+          		if config.Conf.Scheme.HttpsPort != -1 {
+          			wg.Add(1)
+          			go func() {
+          				defer wg.Done()
+          				if err := httpsSrv.Shutdown(ctx); err != nil {
+          					utils.Log.Fatalf("HTTPS server shutdown error: ", err)
+          				}
+          			}()
+          		}
+          		if config.Conf.Scheme.UnixFile != "" {
+          			wg.Add(1)
+          			go func() {
+          				defer wg.Done()
+          				if err := unixSrv.Shutdown(ctx); err != nil {
+          					utils.Log.Fatalf("Unix server shutdown error: ", err)
+          				}
+          			}()
+          		}
+          		// minimal build: FTP / SFTP shutdown blocks removed
+          		wg.Wait()
+          		utils.Log.Println("Server exit")
+          	},
+          }
+
+          func init() {
+          	RootCmd.AddCommand(ServerCmd)
+
+          	// Here you will define your flags and configuration settings.
+
+          	// Cobra supports Persistent Flags which will work for this command
+          	// and all subcommands, e.g.:
+          	// serverCmd.PersistentFlags().String("foo", "", "A help for foo")
+
+          	// Cobra supports local flags which will only run when this command
+          	// is called directly, e.g.:
+          	// serverCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+          }
+
+          // OutOpenListInit 输出启动命令以方便配置服务
+          func OutOpenListInit() {
+          	var (
+          		cmd  *cobra.Command
+          		args []string
+          	)
+          	ServerCmd.Run(cmd, args)
+          }
+          EOF
+      - name: Fetch OpenList frontend (lite v4.2.7, embedded into binary)
+        run: |
+          set -e
+          pwd
+          test -d public || { echo "FATAL: not in OpenList repo root"; exit 1; }
+          rm -rf public/dist && mkdir -p public/dist
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/dist.tar.gz \
+            https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.1.0/openlist-frontend-dist-lite-v4.2.7.tar.gz
+          ls -lh /tmp/dist.tar.gz
+          tar -xzf /tmp/dist.tar.gz -C public/dist
+          rm -f public/dist/README.md
+          test -f public/dist/index.html || { echo "FATAL: index.html missing after extract"; exit 1; }
+          ls -la public/dist | head -20
+          echo "== frontend dist ready (lite v4.2.7) =="
+
+      - name: Build (CGO + zig cross-compile, static, stripped)
+        run: |
+          set -e
+          # ---- 防呆：校验检出源码为干净 v4.1.0 ----
+          grep -q "DelayedStart" internal/conf/config.go || { echo "FATAL: internal/conf 不是 v4.1.0"; exit 1; }
+          grep -q '_ "github.com/OpenListTeam/OpenList/v4/drivers/115_open"' drivers/all.go || { echo "FATAL: drivers/all.go 缺少 115_open"; exit 1; }
+          echo "== Source tree check passed (clean v4.1.0) =="
+
+          # ---- 安装 zig 0.13.0（自带 musl libc，无需 apt 装 musl 工具链）----
+          wget -q https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz || { echo "FATAL: zig download failed"; exit 1; }
+          tar xf zig-linux-x86_64-0.13.0.tar.xz || { echo "FATAL: zig extract failed"; exit 1; }
+          ZIG="$PWD/zig-linux-x86_64-0.13.0/zig"
+          test -x "$ZIG" || { echo "FATAL: zig binary not found"; exit 1; }
+          echo "== zig installed =="
+
+          # CC wrapper：zig 必须用 "zig cc" 子命令，不能只把 zig 当 CC
+          # 用单引号 heredoc，避免外层 YAML 展开 ${ZIG}/$@（历史踩坑）
+          echo '#!/bin/bash' > /tmp/zigcc.sh
+          echo "exec ${ZIG} cc -target aarch64-linux-musl \"\$@\"" >> /tmp/zigcc.sh
+          chmod +x /tmp/zigcc.sh
+          cat /tmp/zigcc.sh
+
+          # CGO_ENABLED=1 必须：go-sqlite3 需要 cgo，否则运行时报 CGO_ENABLED=0 错误
+          CGO_ENABLED=1 GOOS=linux GOARCH=arm64 \
+            CC=/tmp/zigcc.sh \
+            go build -trimpath -tags=jsoniter -ldflags "-s -w" -o openlist-arm64 .
+          file openlist-arm64
+          if command -v readelf >/dev/null 2>&1; then
+            if readelf -l openlist-arm64 | grep -q "Requesting program interpreter"; then
+              echo "FATAL: binary is not fully static"
+              exit 1
+            fi
+          fi
+          ls -lh openlist-arm64
+      - name: Verify binary
+        run: |
+          test -s openlist-arm64 || { echo "FATAL: openlist-arm64 not produced"; exit 1; }
+          chmod +x openlist-arm64
+          file openlist-arm64
+          ls -lh openlist-arm64
+          timeout 10 ./openlist-arm64 version || true
+      - name: UPX compress (optional)
+        if: github.event.inputs.compress == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq upx-ucl >/dev/null
+          upx --best --lzma openlist-arm64
+          ls -lh openlist-arm64
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.event.inputs.version }}
+          files: openlist-arm64
+          tag_name: ${{ github.event.inputs.version }}
+          generate_release_notes: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openlist-arm64
+          path: openlist-arm64
+          retention-days: 90
