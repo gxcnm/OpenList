@@ -53,7 +53,7 @@ jobs:
 
           import "github.com/gin-gonic/gin"
 
-          var S3 = false
+          func S3() {}
 
           func S3Server(*gin.RouterGroup) {}
           EOF
