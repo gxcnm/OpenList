@@ -23,7 +23,7 @@ jobs:
           go-version: "1.27.1"
       - name: Show patch plan
         run: |
-          echo "== v4.2.7: 6 patches + lite frontend + CGO/zig static build =="
+          echo "== v4.2.7: 7 patches + lite frontend + CGO/zig static build =="
       - name: Patch 1 - drivers/all.go only 115_open
         run: |
           cat > drivers/all.go <<'EOF'
@@ -344,6 +344,28 @@ jobs:
           	ServerCmd.Run(cmd, args)
           }
           EOF
+      - name: Patch 7 - remove FTP/SFTP refs from bootstrap/run.go (v4.2.7)
+        run: |
+          python3 - <<'PYEOF'
+          p = 'internal/bootstrap/run.go'
+          s = open(p).read()
+          s = s.replace('\t"github.com/OpenListTeam/sftpd-openlist"\n', '')
+          s = s.replace('\tftpserver "github.com/fclairamb/ftpserverlib"\n', '')
+          s = s.replace('\tftpDriver    *server.FtpMainDriver\n', '')
+          s = s.replace('\tftpServer    *ftpserver.FtpServer\n', '')
+          s = s.replace('\tsftpDriver   *server.SftpDriver\n', '')
+          s = s.replace('\tsftpServer   *sftpd.SftpServer\n', '')
+          start = s.index('\tif conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable {')
+          end = s.index('\trunning = true', start)
+          s = s[:start] + s[end:]
+          start = s.index('\tif conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable && ftpServer != nil {')
+          end = s.index('\twg.Wait()', start)
+          s = s[:start] + s[end:]
+          open(p, 'w').write(s)
+          PYEOF
+          grep -q 'ftpserverlib' internal/bootstrap/run.go && { echo "FATAL: FTP refs remain"; exit 1; }
+          grep -q 'sftpd-openlist' internal/bootstrap/run.go && { echo "FATAL: SFTP refs remain"; exit 1; }
+
       - name: Fetch OpenList frontend (lite v4.2.7, embedded into binary)
         run: |
           set -e
