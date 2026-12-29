@@ -57,18 +57,30 @@ jobs:
           # 剥离内部代码对已删驱动的直接类型引用
           python3 - <<'PYEOF'
           p = 'internal/search/util.go'
-          s = open(p).read()
-          s = s.replace('\t"github.com/OpenListTeam/OpenList/v4/drivers/openlist"\n', '')
-          a = s.index('\t\tif utils.SliceContains(skipDrivers, storage.Config().Name) {')
-          b = s.index('\n\tfor _, storage := range storages {', a + 1)
-          s = s[:a] + '\t\t// minimal build: OpenList driver removed' + s[b:]
-          open(p, 'w').write(s)
+          lines = open(p).read().splitlines(True)
+          lines = [l for l in lines if 'drivers/openlist' not in l]
+          out = []
+          i = 0
+          while i < len(lines):
+              if 'if utils.SliceContains(skipDrivers, storage.Config().Name) {' in lines[i]:
+                  out.append('\t\t// minimal build: OpenList driver removed\n')
+                  depth = 0
+                  i += 1
+                  while i < len(lines):
+                      depth += lines[i].count('{') - lines[i].count('}')
+                      if depth == 0:
+                          i += 1
+                          break
+                      i += 1
+                  continue
+              out.append(lines[i])
+              i += 1
+          open(p, 'w').write(''.join(out))
 
           p = 'server/handles/torrent.go'
           lines = open(p).read().splitlines(True)
           lines = [l for l in lines if '_189pc "github.com/OpenListTeam/OpenList/v4/drivers/189pc"' not in l]
           out = []
-          skip = False
           for l in lines:
               if 'cloud189PC, ok := storage.(*_189pc.Cloud189PC)' in l:
                   out.append('\tcloud189PC, ok := false, false\n')
