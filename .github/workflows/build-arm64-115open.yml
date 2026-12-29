@@ -58,11 +58,18 @@ jobs:
           python3 - <<'PYEOF'
           p = 'internal/search/util.go'
           lines = open(p).read().splitlines(True)
-          lines = [l for l in lines if 'drivers/openlist' not in l]
-          a = next(i for i, l in enumerate(lines) if 'if utils.SliceContains(skipDrivers, storage.Config().Name) {' in l)
-          # 块的结束行是与 a 同缩进的 '}'（跳过内部所有行）
-          b = next(i for i in range(a + 1, len(lines)) if lines[i] == '\t\t}\n')
-          lines[a:b + 1] = ['\t\t// minimal build: OpenList driver removed\n']
+          lines = [l for l in lines if 'drivers/openlist' not in l and 'drivers/base' not in l]
+          a = next(i for i, l in enumerate(lines) if l.startswith('func updateIgnorePaths('))
+          b = next(i for i in range(a + 1, len(lines)) if lines[i] == '}\n')
+          lines[a:b + 1] = [
+              'func updateIgnorePaths(customIgnorePaths string) {\n',
+              '\tignorePaths := make([]string, 0)\n',
+              '\tif customIgnorePaths != "" {\n',
+              '\t\tignorePaths = append(ignorePaths, strings.Split(customIgnorePaths, "\n")...)\n',
+              '\t}\n',
+              '\tconf.SlicesMap[conf.IgnorePaths] = ignorePaths\n',
+              '}\n',
+          ]
           open(p, 'w').write(''.join(lines))
 
           p = 'server/handles/torrent.go'
@@ -89,6 +96,45 @@ jobs:
           EOF
       - name: Patch 3 - replace offline_download/tool with minimal stub
         run: |
+          cat > internal/offline_download/tool/base.go <<'EOF'
+          package tool
+
+          import (
+          	"context"
+
+          	"github.com/OpenListTeam/OpenList/v4/internal/model"
+          )
+
+          type AddUrlArgs struct {
+          	Url     string
+          	UID     string
+          	TempDir string
+          	Signal  chan int
+          	Ctx     context.Context
+          }
+
+          type Status struct {
+          	TotalBytes int64
+          	Progress   float64
+          	NewGID     string
+          	Completed  bool
+          	Status     string
+          	Err        error
+          }
+
+          type DownloadTask struct{}
+
+          type Tool interface {
+          	Name() string
+          	Items() []model.SettingItem
+          	Init() (string, error)
+          	IsReady() bool
+          	AddURL(args *AddUrlArgs) (string, error)
+          	Remove(task *DownloadTask) error
+          	Status(task *DownloadTask) (*Status, error)
+          	Run(task *DownloadTask) error
+          }
+          EOF
           cat > internal/offline_download/tool/add.go <<'EOF'
           package tool
 
@@ -109,12 +155,12 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          // 离线下载引擎全部移除，AddUrl / NativeToolName 空实现（AddUrlArgs、Tool 等在 base.go）
+          // 离线下载引擎全部移除，AddUrl / NativeToolName 空实现
           func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
           	return nil, nil
           }
 
-          // v4.2.7 新增：tools.go:NamesForPath 与 server/handles/offline_download.go 都引用此符号
+          // v4.2.7 新增：server/handles/offline_download.go 引用此符号
           func NativeToolName(storage driver.Driver) string {
           	return ""
           }
