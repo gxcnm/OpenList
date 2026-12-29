@@ -136,7 +136,11 @@ jobs:
 
           type DownloadTask struct{ tache.Base }
 
+          func (t *DownloadTask) Run() error { return nil }
+
           type TransferTask struct{ tache.Base }
+
+          func (t *TransferTask) Run() error { return nil }
 
           // 离线下载引擎已移除，空任务管理器仅用于保持 bootstrap/task.go 与 server/handles/task.go 接口兼容
           var DownloadTaskManager *tache.Manager[*DownloadTask]
