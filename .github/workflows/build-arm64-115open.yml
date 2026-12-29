@@ -48,6 +48,15 @@ jobs:
           find internal/offline_download -maxdepth 1 -type f ! -name all.go -delete
           # 不用的 server 子栈全删（WebDAV 保留：路由器用户依赖它挂载）
           rm -rf server/ftp.go server/sftp.go server/s3.go server/s3 server/ftp server/sftp
+          cat > server/s3.go <<'EOF'
+          package server
+
+          import "github.com/gin-gonic/gin"
+
+          var S3 = false
+
+          func S3Server(*gin.RouterGroup) {}
+          EOF
           # 防呆：确认 driver 包只剩 115_open + base
           echo "== remaining drivers =="
           ls drivers
