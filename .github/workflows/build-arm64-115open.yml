@@ -76,14 +76,25 @@ jobs:
           lines = open(p).read().splitlines(True)
           lines = [l for l in lines if '_189pc "github.com/OpenListTeam/OpenList/v4/drivers/189pc"' not in l]
           out = []
-          for l in lines:
-              if 'cloud189PC, ok := storage.(*_189pc.Cloud189PC)' in l:
-                  out.append('\tcloud189PC, ok := false, false\n')
+          i = 0
+          while i < len(lines):
+              if 'cloud189PC, ok := storage.(*_189pc.Cloud189PC)' in lines[i]:
+                  out.append('\tif false { // minimal build: 189pc driver removed\n')
+                  out.append('\t\tcommon.ErrorResp(c, fmt.Errorf("189pc driver removed"), 400)\n')
+                  out.append('\t\treturn\n')
+                  out.append('\t}\n')
+                  # 跳过到与当前 if 同缩进的 '}' 结束
+                  i += 1
+                  while i < len(lines) and lines[i] != '\t}\n':
+                      i += 1
+                  i += 1
                   continue
-              if 'if _, is189pc := storage.(*_189pc.Cloud189PC); !is189pc {' in l:
+              if 'if _, is189pc := storage.(*_189pc.Cloud189PC); !is189pc {' in lines[i]:
                   out.append('\tif false {\n')
+                  i += 1
                   continue
-              out.append(l)
+              out.append(lines[i])
+              i += 1
           open(p, 'w').write(''.join(out))
           PYEOF
       - name: Patch 2 - offline_download engines removed
@@ -103,6 +114,7 @@ jobs:
           	"context"
 
           	"github.com/OpenListTeam/OpenList/v4/internal/model"
+          	"github.com/OpenListTeam/tache"
           )
 
           type AddUrlArgs struct {
@@ -123,6 +135,12 @@ jobs:
           }
 
           type DownloadTask struct{}
+
+          type TransferTask struct{}
+
+          // 离线下载引擎已移除，空任务管理器仅用于保持 bootstrap/task.go 与 server/handles/task.go 接口兼容
+          var DownloadTaskManager *tache.Manager[*DownloadTask]
+          var TransferTaskManager *tache.Manager[*TransferTask]
 
           type ToolsMap map[string]Tool
 
