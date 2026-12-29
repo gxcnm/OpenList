@@ -476,7 +476,13 @@ jobs:
                   a = next((i for i, l in enumerate(lines) if marker in l), -1)
                   if a < 0:
                       return lines
-                  b = next((i for i in range(a + 1, len(lines)) if lines[i] == '\t}\n'), -1)
+                  depth = lines[a].count('{') - lines[a].count('}')
+                  b = -1
+                  for i in range(a + 1, len(lines)):
+                      depth += lines[i].count('{') - lines[i].count('}')
+                      if depth == 0:
+                          b = i
+                          break
                   if b < 0:
                       raise SystemExit('block end not found for ' + marker)
                   lines = lines[:a] + lines[b + 1:]
