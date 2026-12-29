@@ -468,26 +468,27 @@ jobs:
           p = 'internal/bootstrap/run.go'
           lines = open(p).read().splitlines(True)
           lines = [l for l in lines if 'sftpd-openlist' not in l and 'ftpserverlib' not in l]
-          lines = [l for l in lines if not any(k in l for k in (
-              'ftpDriver', 'ftpServer', 'ftpRunning', 'sftpDriver', 'sftpServer', 'sftpRunning',
-          ))]
-          def strip_if(lines, marker):
-              while True:
-                  a = next((i for i, l in enumerate(lines) if marker in l), -1)
-                  if a < 0:
-                      return lines
-                  depth = lines[a].count('{') - lines[a].count('}')
-                  b = -1
-                  for i in range(a + 1, len(lines)):
-                      depth += lines[i].count('{') - lines[i].count('}')
-                      if depth == 0:
-                          b = i
-                          break
-                  if b < 0:
-                      raise SystemExit('block end not found for ' + marker)
-                  lines = lines[:a] + lines[b + 1:]
+            def strip_if(lines, marker):
+                while True:
+                    a = next((i for i, l in enumerate(lines) if marker in l), -1)
+                    if a < 0:
+                        return lines
+                    depth = lines[a].count('{') - lines[a].count('}')
+                    b = -1
+                    for i in range(a + 1, len(lines)):
+                        depth += lines[i].count('{') - lines[i].count('}')
+                        if depth == 0:
+                            b = i
+                            break
+                    if b < 0:
+                        raise SystemExit('block end not found')
+                    lines = lines[:a] + lines[b + 1:]
           lines = strip_if(lines, 'if conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable')
           lines = strip_if(lines, 'if conf.Conf.SFTP.Listen != "" && conf.Conf.SFTP.Enable')
+          lines = [l for l in lines if not any(k in l for k in (
+                'ftpDriver', 'ftpServer', 'ftpRunning', 'sftpDriver', 'sftpServer', 'sftpRunning',
+                'case "ftp":', 'case "sftp":', 'return ftpRunning', 'return sftpRunning',
+          ))]
           open(p, 'w').write(''.join(lines))
           PYEOF
           if grep -qE 'ftpserverlib|sftpd-openlist|ftpDriver|ftpServer|ftpRunning|sftpDriver|sftpServer|sftpRunning|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)' internal/bootstrap/run.go; then
