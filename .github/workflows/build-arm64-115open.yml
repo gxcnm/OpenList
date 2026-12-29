@@ -75,26 +75,20 @@ jobs:
           p = 'server/handles/torrent.go'
           lines = open(p).read().splitlines(True)
           lines = [l for l in lines if '_189pc "github.com/OpenListTeam/OpenList/v4/drivers/189pc"' not in l]
+          a = next(i for i, l in enumerate(lines) if 'cloud189PC, ok := storage.(*_189pc.Cloud189PC)' in l)
+          b = next(i for i in range(a + 1, len(lines)) if lines[i].startswith('\t// 尝试秒传'))
+          c = next(i for i in range(b, len(lines)) if lines[i] == '}\n')
+          lines[a:c + 1] = [
+              '\tcommon.ErrorResp(c, fmt.Errorf("189pc driver removed in minimal build"), 400)\n',
+              '\treturn\n',
+              '}\n',
+          ]
           out = []
-          i = 0
-          while i < len(lines):
-              if 'cloud189PC, ok := storage.(*_189pc.Cloud189PC)' in lines[i]:
-                  out.append('\tif false { // minimal build: 189pc driver removed\n')
-                  out.append('\t\tcommon.ErrorResp(c, fmt.Errorf("189pc driver removed"), 400)\n')
-                  out.append('\t\treturn\n')
-                  out.append('\t}\n')
-                  # 跳过到与当前 if 同缩进的 '}' 结束
-                  i += 1
-                  while i < len(lines) and lines[i] != '\t}\n':
-                      i += 1
-                  i += 1
-                  continue
-              if 'if _, is189pc := storage.(*_189pc.Cloud189PC); !is189pc {' in lines[i]:
+          for l in lines:
+              if 'if _, is189pc := storage.(*_189pc.Cloud189PC); !is189pc {' in l:
                   out.append('\tif false {\n')
-                  i += 1
                   continue
-              out.append(lines[i])
-              i += 1
+              out.append(l)
           open(p, 'w').write(''.join(out))
           PYEOF
       - name: Patch 2 - offline_download engines removed
@@ -112,6 +106,7 @@ jobs:
 
           import (
           	"context"
+          	"time"
 
           	"github.com/OpenListTeam/OpenList/v4/internal/model"
           	"github.com/OpenListTeam/tache"
@@ -136,11 +131,23 @@ jobs:
 
           type DownloadTask struct{ tache.Base }
 
-          func (t *DownloadTask) Run() error { return nil }
+          func (t *DownloadTask) Run() error                { return nil }
+          func (t *DownloadTask) GetName() string           { return "" }
+          func (t *DownloadTask) GetStatus() string         { return "" }
+          func (t *DownloadTask) GetCreator() *model.User   { return nil }
+          func (t *DownloadTask) GetStartTime() *time.Time  { return nil }
+          func (t *DownloadTask) GetEndTime() *time.Time    { return nil }
+          func (t *DownloadTask) GetTotalBytes() int64      { return 0 }
 
           type TransferTask struct{ tache.Base }
 
-          func (t *TransferTask) Run() error { return nil }
+          func (t *TransferTask) Run() error                { return nil }
+          func (t *TransferTask) GetName() string           { return "" }
+          func (t *TransferTask) GetStatus() string         { return "" }
+          func (t *TransferTask) GetCreator() *model.User   { return nil }
+          func (t *TransferTask) GetStartTime() *time.Time  { return nil }
+          func (t *TransferTask) GetEndTime() *time.Time    { return nil }
+          func (t *TransferTask) GetTotalBytes() int64      { return 0 }
 
           // 离线下载引擎已移除，空任务管理器仅用于保持 bootstrap/task.go 与 server/handles/task.go 接口兼容
           var DownloadTaskManager *tache.Manager[*DownloadTask]
