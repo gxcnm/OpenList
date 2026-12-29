@@ -346,6 +346,7 @@ jobs:
           EOF
       - name: Patch 7 - remove FTP/SFTP refs from bootstrap/run.go (v4.2.7)
         run: |
+          set -e
           python3 - <<'PYEOF'
           p = 'internal/bootstrap/run.go'
           s = open(p).read()
@@ -362,9 +363,12 @@ jobs:
           end = s.index('\twg.Wait()', start)
           s = s[:start] + s[end:]
           open(p, 'w').write(s)
-          PYEOF
-          grep -q 'ftpserverlib' internal/bootstrap/run.go && { echo "FATAL: FTP refs remain"; exit 1; }
-          grep -q 'sftpd-openlist' internal/bootstrap/run.go && { echo "FATAL: SFTP refs remain"; exit 1; }
+PYEOF
+          if grep -qE 'ftpserverlib|sftpd-openlist|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)' internal/bootstrap/run.go; then
+            echo "FATAL: FTP/SFTP refs remain"
+            exit 1
+          fi
+          echo "== FTP/SFTP refs stripped from bootstrap/run.go =="
 
       - name: Fetch OpenList frontend (lite v4.2.7, embedded into binary)
         run: |
