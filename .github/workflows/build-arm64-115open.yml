@@ -462,6 +462,33 @@ jobs:
           	ServerCmd.Run(cmd, args)
           }
           EOF
+      - name: Patch 7 - strip FTP/SFTP from bootstrap/run.go
+        run: |
+          python3 - <<'PYEOF'
+          p = 'internal/bootstrap/run.go'
+          lines = open(p).read().splitlines(True)
+          lines = [l for l in lines if 'sftpd-openlist' not in l and 'ftpserverlib' not in l]
+          lines = [l for l in lines if not any(k in l for k in (
+              'ftpDriver', 'ftpServer', 'ftpRunning', 'sftpDriver', 'sftpServer', 'sftpRunning',
+          ))]
+          def strip_if(lines, marker):
+              while True:
+                  a = next((i for i, l in enumerate(lines) if marker in l), -1)
+                  if a < 0:
+                      return lines
+                  b = next((i for i in range(a + 1, len(lines)) if lines[i] == '\t}\n'), -1)
+                  if b < 0:
+                      raise SystemExit('block end not found for ' + marker)
+                  lines = lines[:a] + lines[b + 1:]
+          lines = strip_if(lines, 'if conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable')
+          lines = strip_if(lines, 'if conf.Conf.SFTP.Listen != "" && conf.Conf.SFTP.Enable')
+          open(p, 'w').write(''.join(lines))
+          PYEOF
+          if grep -qE 'ftpserverlib|sftpd-openlist|ftpDriver|ftpServer|ftpRunning|sftpDriver|sftpServer|sftpRunning|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)' internal/bootstrap/run.go; then
+            echo "FATAL: FTP/SFTP refs remain"
+            exit 1
+          fi
+          echo "== FTP/SFTP refs stripped from bootstrap/run.go =="
       - name: Fetch OpenList frontend (lite v4.2.7, embedded into binary)
         run: |
           set -e
