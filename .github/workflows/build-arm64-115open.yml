@@ -53,6 +53,7 @@ jobs:
           import (
           	"context"
 
+          	"github.com/OpenListTeam/OpenList/v4/internal/driver"
           	"github.com/OpenListTeam/OpenList/v4/internal/task"
           )
 
@@ -66,9 +67,14 @@ jobs:
           	UploadDownloadStream  DeletePolicy = "upload_download_stream"
           )
 
-          // 离线下载引擎全部移除，AddUrl 空实现（AddUrlArgs 在 base.go）
+          // 离线下载引擎全部移除，AddUrl / NativeToolName 空实现（AddUrlArgs、Tool 等在 base.go）
           func AddUrl(ctx context.Context, args *AddUrlArgs) (task.TaskExtensionInfo, error) {
           	return nil, nil
+          }
+
+          // v4.2.7 新增：tools.go:NamesForPath 与 server/handles/offline_download.go 都引用此符号
+          func NativeToolName(storage driver.Driver) string {
+          	return ""
           }
           EOF
       - name: Patch 4 - stub handles (all router refs)
@@ -377,11 +383,6 @@ jobs:
           cat /tmp/zigcc.sh
 
           # CGO_ENABLED=1 必须：go-sqlite3 需要 cgo，否则运行时报 CGO_ENABLED=0 错误
-          echo "== go env =="
-          go env GOVERSION GOROOT GOPATH GOMODCACHE
-          echo "== go list all (diagnostic) =="
-          go list -tags=jsoniter ./... 2>&1 | tail -40 || true
-          echo "== go build =="
           CGO_ENABLED=1 GOOS=linux GOARCH=arm64 \
             CC=/tmp/zigcc.sh \
             go build -trimpath -tags=jsoniter -ldflags "-s -w" -o openlist-arm64 .
