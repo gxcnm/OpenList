@@ -1,0 +1,404 @@
+name: Build OpenList ARM64 v4.0.5 (115 Open + WebDAV minimal)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag name'
+        required: true
+        default: 'v4.0.5-115open-minimal'
+      compress:
+        description: 'UPX compress binary (smaller flash, slower start)'
+        required: false
+        default: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4.0.5-115open
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.12"
+
+      - name: Patch 1 - drivers/all.go only 115_open + prune drivers
+        run: |
+          set -e
+          cat > drivers/all.go <<'EOF'
+          package drivers
+
+          import (
+          	_ "github.com/OpenListTeam/OpenList/drivers/115_open"
+          )
+
+          // All do nothing, just for import
+          // same as _ import
+          func All() {}
+          EOF
+          find drivers -mindepth 1 -maxdepth 1 -type d ! -name 115_open ! -name base -exec rm -rf {} +
+          find drivers -maxdepth 1 -type f ! -name all.go -delete
+          echo "== remaining drivers =="
+          ls drivers
+          test -d drivers/115_open
+          test -d drivers/base
+          test "$(find drivers -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2
+
+      - name: Patch 2 - upgrade 115_open driver to v4.2.7 fixed version
+        run: |
+          set -e
+          # 从 v4.2.7 分支取经过多次 bugfix 的 115_open 驱动源码
+          curl -fsSL --retry 3 -o /tmp/v427.tar.gz \
+            https://github.com/gxcnm/OpenList/archive/refs/heads/v4.2.7-115open.tar.gz
+          mkdir -p /tmp/v427
+          tar -xzf /tmp/v427.tar.gz -C /tmp/v427 --strip-components=1
+          test -f /tmp/v427/drivers/115_open/driver.go
+          cp /tmp/v427/drivers/115_open/*.go drivers/115_open/
+          rm -f drivers/115_open/*_test.go
+          python3 - <<'PYEOF'
+          import glob
+          for p in glob.glob('drivers/115_open/*.go'):
+              s = open(p).read()
+              s = s.replace('github.com/OpenListTeam/OpenList/v4/', 'github.com/OpenListTeam/OpenList/')
+              s = s.replace('\tnetutil "github.com/OpenListTeam/OpenList/internal/net"\n', '')
+              s = s.replace('\tstreamPkg "github.com/OpenListTeam/OpenList/internal/stream"\n', '')
+              s = s.replace('netutil.NewOSSClient(', 'oss.New(')
+              # v4.0.5 无 hybrid cache 分片读取器：分片上传前先把流缓存到临时文件，再用 io.NewSectionReader 分段读
+              s = s.replace('ss, err := streamPkg.NewStreamSectionReader(stream, int(chunkSize), &up)', 'ss, err := stream.CacheFullInTempFile()')
+              s = s.replace('rd, err := ss.GetSectionReader(offset, partSize)', 'rd := io.NewSectionReader(ss, offset, partSize)')
+              s = s.replace('ss.FreeSectionReader(rd)', '_ = rd')
+              # v4.0.5 UpdateProgress 是 0..1，v4.2.7 是 0..100
+              s = s.replace('up(float64(offset) * 100 /', 'up(float64(offset) /')
+              s = s.replace('stream.CacheFullAndHash(file, &up, utils.SHA1)', 'stream.CacheFullInTempFileAndHash(file, utils.SHA1)')
+              s = s.replace('LinkCacheMode: driver.LinkCacheUA', 'OnlyLocal: false')
+              # v4.0.5 无 WithDetails / GetDetails 接口，移除盘容量详情方法
+              a = s.find('func (d *Open115) GetDetails(')
+              if a >= 0:
+                  b = s.find('\n}\n', a)
+                  if b < 0:
+                      raise SystemExit('GetDetails end not found in ' + p)
+                  s = s[:a] + s[b + 3:]
+              open(p, 'w').write(s)
+          PYEOF
+          # 用 v4.2.7 修复后的 SDK（ErrObjectNotFound / GetFolderInfoByPath / SizeByte / FileName 等）
+          go get github.com/OpenListTeam/115-sdk-go@v0.2.6
+          python3 - <<'PYEOF'
+          p='go.mod'
+          s=open(p).read()
+          s=s.replace('\tgithub.com/xhofe/115-sdk-go v0.1.5\n','')
+          s=s.replace('\tgithub.com/OpenListTeam/115-sdk-go v0.2.6 // indirect\n','\tgithub.com/OpenListTeam/115-sdk-go v0.2.6\n')
+          open(p,'w').write(s)
+          PYEOF
+          grep 'github.com/OpenListTeam/115-sdk-go v0.2.6' go.mod
+          go build ./drivers/115_open/
+
+      - name: Patch 3 - strip offline download engines + tool stub
+        run: |
+          set -e
+          find internal/offline_download -mindepth 1 -maxdepth 1 -type d ! -name tool -exec rm -rf {} +
+          cat > internal/offline_download/all.go <<'EOF'
+          package offline_download
+
+          // minimal build: all offline download engines removed
+          EOF
+          cat > internal/offline_download/tool/base.go <<'EOF'
+          package tool
+
+          import (
+          	"context"
+          	"time"
+
+          	"github.com/OpenListTeam/OpenList/internal/model"
+          	"github.com/xhofe/tache"
+          )
+
+          type AddUrlArgs struct {
+          	Url     string
+          	UID     string
+          	TempDir string
+          	Signal  chan int
+          	Ctx     context.Context
+          }
+
+          type Status struct {
+          	TotalBytes int64
+          	Progress   float64
+          	NewGID     string
+          	Completed  bool
+          	Status     string
+          	Err        error
+          }
+
+          type Tool interface {
+          	Name() string
+          	Items() []model.SettingItem
+          	Init() (string, error)
+          	IsReady() bool
+          	AddURL(args *AddUrlArgs) (string, error)
+          	Remove(task *DownloadTask) error
+          	Status(task *DownloadTask) (*Status, error)
+          	Run(task *DownloadTask) error
+          }
+
+          type DownloadTask struct{ tache.Base }
+
+          func (t *DownloadTask) Run() error                { return nil }
+          func (t *DownloadTask) GetName() string           { return "" }
+          func (t *DownloadTask) GetStatus() string         { return "" }
+          func (t *DownloadTask) GetCreator() *model.User   { return nil }
+          func (t *DownloadTask) GetStartTime() *time.Time  { return nil }
+          func (t *DownloadTask) GetEndTime() *time.Time    { return nil }
+          func (t *DownloadTask) GetTotalBytes() int64      { return 0 }
+
+          type TransferTask struct{ tache.Base }
+
+          func (t *TransferTask) Run() error                { return nil }
+          func (t *TransferTask) GetName() string           { return "" }
+          func (t *TransferTask) GetStatus() string         { return "" }
+          func (t *TransferTask) GetCreator() *model.User   { return nil }
+          func (t *TransferTask) GetStartTime() *time.Time  { return nil }
+          func (t *TransferTask) GetEndTime() *time.Time    { return nil }
+          func (t *TransferTask) GetTotalBytes() int64      { return 0 }
+
+          // 离线下载引擎已移除，空任务管理器仅用于保持 bootstrap/task.go 与 server/handles/task.go 接口兼容
+          var DownloadTaskManager *tache.Manager[*DownloadTask]
+          var TransferTaskManager *tache.Manager[*TransferTask]
+
+          type ToolsManager map[string]Tool
+
+          var Tools = make(ToolsManager)
+
+          func (t ToolsManager) Get(name string) (Tool, error) { return nil, nil }
+          func (t ToolsManager) Add(tool Tool)                 {}
+          func (t ToolsManager) Names() []string               { return []string{} }
+          func (t ToolsManager) Items() []model.SettingItem {
+          	var items []model.SettingItem
+          	for _, tool := range t {
+          		items = append(items, tool.Items()...)
+          	}
+          	return items
+          }
+          EOF
+          cat > internal/offline_download/tool/add.go <<'EOF'
+          package tool
+
+          import (
+          	"context"
+
+          	"github.com/OpenListTeam/OpenList/internal/task"
+          )
+
+          type DeletePolicy string
+
+          const (
+          	DeleteOnUploadSucceed DeletePolicy = "delete_on_upload_succeed"
+          	DeleteOnUploadFailed  DeletePolicy = "delete_on_upload_failed"
+          	DeleteNever           DeletePolicy = "delete_never"
+          	DeleteAlways          DeletePolicy = "delete_always"
+          )
+
+          type AddURLArgs struct {
+          	URL          string
+          	DstDirPath   string
+          	Tool         string
+          	DeletePolicy DeletePolicy
+          }
+
+          // 离线下载引擎全部移除，空实现
+          func AddURL(ctx context.Context, args *AddURLArgs) (task.TaskExtensionInfo, error) {
+          	return nil, nil
+          }
+          EOF
+          rm -f internal/offline_download/tool/download.go \
+                internal/offline_download/tool/tools.go \
+                internal/offline_download/tool/transfer.go
+
+      - name: Patch 4 - stub offline_download handles + search util
+        run: |
+          set -e
+          cat > server/handles/offline_download.go <<'EOF'
+          package handles
+
+          import "github.com/gin-gonic/gin"
+
+          // minimal build: 离线下载/引擎配置接口全部存根（不 import 任何驱动）
+          func SetAria2(c *gin.Context)            {}
+          func SetQbittorrent(c *gin.Context)      {}
+          func SetTransmission(c *gin.Context)     {}
+          func Set115(c *gin.Context)              {}
+          func SetPikPak(c *gin.Context)           {}
+          func SetThunder(c *gin.Context)          {}
+          func SetThunderBrowser(c *gin.Context)   {}
+
+          func OfflineDownloadTools(c *gin.Context) {
+          	c.JSON(200, []string{})
+          }
+
+          func AddOfflineDownload(c *gin.Context) {
+          	c.JSON(200, gin.H{"code": 200, "message": "offline download disabled in minimal build"})
+          }
+          EOF
+          python3 - <<'PYEOF'
+          p = 'internal/search/util.go'
+          lines = open(p).read().splitlines(True)
+          lines = [l for l in lines if 'drivers/openlist' not in l and 'drivers/base' not in l]
+          a = next(i for i, l in enumerate(lines) if l.startswith('func updateIgnorePaths('))
+          b = next(i for i in range(a + 1, len(lines)) if lines[i] == '}\n')
+          lines[a:b + 1] = [
+              'func updateIgnorePaths(customIgnorePaths string) {\n',
+              '\tignorePaths := make([]string, 0)\n',
+              '\tif customIgnorePaths != "" {\n',
+              '\t\tignorePaths = append(ignorePaths, strings.Split(customIgnorePaths, "\\n")...)\n',
+              '\t}\n',
+              '\tconf.SlicesMap[conf.IgnorePaths] = ignorePaths\n',
+              '}\n',
+          ]
+          open(p, 'w').write(''.join(lines))
+          PYEOF
+
+      - name: Patch 5 - strip FTP/SFTP/S3 from cmd/server.go + server/
+        run: |
+          set -e
+          rm -f server/ftp.go server/sftp.go server/s3.go
+          cat > server/s3.go <<'EOF'
+          package server
+
+          import "github.com/gin-gonic/gin"
+
+          func S3(*gin.RouterGroup) {}
+
+          func S3Server(*gin.RouterGroup) {}
+          EOF
+          python3 - <<'PYEOF'
+          p = 'cmd/server.go'
+          lines = open(p).read().splitlines(True)
+          lines = [l for l in lines if 'sftpd-openlist' not in l and 'ftpserverlib' not in l]
+          for marker in ('if conf.Conf.S3.Port != -1 && conf.Conf.S3.Enable',
+                         'if conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable',
+                         'if conf.Conf.SFTP.Listen != "" && conf.Conf.SFTP.Enable',
+                         'if conf.Conf.FTP.Listen != "" && conf.Conf.FTP.Enable && ftpServer != nil',
+                         'if conf.Conf.SFTP.Listen != "" && conf.Conf.SFTP.Enable && sftpServer != nil'):
+              while True:
+                  a = next((i for i, l in enumerate(lines) if marker in l), -1)
+                  if a < 0:
+                      break
+                  depth = lines[a].count('{') - lines[a].count('}')
+                  b = -1
+                  for i in range(a + 1, len(lines)):
+                      depth += lines[i].count('{') - lines[i].count('}')
+                      if depth == 0:
+                          b = i
+                          break
+                  if b < 0:
+                      raise SystemExit('block end not found for ' + marker)
+                  lines = lines[:a] + lines[b + 1:]
+          lines = [l for l in lines if not any(k in l for k in (
+              'var ftpDriver', 'var ftpServer', 'var sftpDriver', 'var sftpServer',
+          ))]
+          open(p, 'w').write(''.join(lines))
+          PYEOF
+          if grep -qE 'sftpd-openlist|ftpserverlib|ftpDriver|ftpServer|sftpDriver|sftpServer|server\.(FtpMainDriver|SftpDriver|NewMainDriver|NewSftpDriver)|InitS3' cmd/server.go; then
+            echo "FATAL: FTP/SFTP/S3 refs remain in cmd/server.go"
+            exit 1
+          fi
+          echo "== FTP/SFTP/S3 stripped =="
+
+      - name: Patch 6 - pure-Go SQLite (glebarez) for static CGO_ENABLED=0 build
+        run: |
+          set -e
+          cat > internal/bootstrap/sqlite_driver_glebarez.go <<'EOF'
+          package bootstrap
+
+          import (
+          	"github.com/glebarez/sqlite"
+          	"gorm.io/gorm"
+          )
+
+          func openSQLite(dsn string) gorm.Dialector {
+          	return sqlite.Open(dsn)
+          }
+          EOF
+          python3 - <<'PYEOF'
+          p = 'internal/bootstrap/db.go'
+          s = open(p).read()
+          s = s.replace('\t"gorm.io/driver/sqlite"\n', '')
+          s = s.replace('sqlite.Open(', 'openSQLite(')
+          open(p, 'w').write(s)
+          PYEOF
+          go get github.com/glebarez/sqlite@v1.11.0
+          grep -q 'github.com/glebarez/sqlite v1.11.0' go.mod
+
+      - name: Fetch OpenList frontend (lite v4.0.5, embedded into binary)
+        run: |
+          set -e
+          test -d public || { echo "FATAL: not in OpenList repo root"; exit 1; }
+          rm -rf public/dist && mkdir -p public/dist
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/dist.tar.gz \
+            https://github.com/OpenListTeam/OpenList-Frontend/releases/download/v4.0.5/openlist-frontend-dist-lite-v4.0.5.tar.gz
+          ls -lh /tmp/dist.tar.gz
+          tar -xzf /tmp/dist.tar.gz -C public/dist
+          rm -f public/dist/README.md
+          test -f public/dist/index.html || { echo "FATAL: index.html missing after extract"; exit 1; }
+          ls -la public/dist | head -20
+
+      - name: Build (pure Go static arm64, CGO_ENABLED=0)
+        run: |
+          set -e
+          # ---- 防呆：校验检出源码为干净 v4.0.5 ----
+          grep -q "go 1.23.4" go.mod || { echo "FATAL: go.mod 不是 v4.0.5"; exit 1; }
+          grep -q 'github.com/OpenListTeam/OpenList/drivers/115_open' drivers/all.go || { echo "FATAL: drivers/all.go 缺少 115_open"; exit 1; }
+          grep -q 'github.com/OpenListTeam/115-sdk-go v0.2.6' go.mod || { echo "FATAL: 115 SDK 未升级到 v0.2.6"; exit 1; }
+          test "$(find drivers -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2 || { echo "FATAL: extra drivers present"; exit 1; }
+          test -f public/dist/index.html || { echo "FATAL: frontend not embedded"; exit 1; }
+          echo "== Source tree check passed (v4.0.5 + v4.2.7 fixed 115_open) =="
+
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -tags=jsoniter -ldflags "-s -w \
+              -X 'github.com/OpenListTeam/OpenList/internal/conf.BuiltAt=$(date +%F\ %T\ %z)' \
+              -X 'github.com/OpenListTeam/OpenList/internal/conf.GitAuthor=OpenList' \
+              -X 'github.com/OpenListTeam/OpenList/internal/conf.GitCommit=$(git rev-parse --short HEAD)' \
+              -X 'github.com/OpenListTeam/OpenList/internal/conf.Version=v4.0.5' \
+              -X 'github.com/OpenListTeam/OpenList/internal/conf.WebVersion=v4.0.5'" \
+              -o openlist-arm64 .
+          file openlist-arm64
+          if command -v readelf >/dev/null 2>&1; then
+            if readelf -l openlist-arm64 | grep -q "Requesting program interpreter"; then
+              echo "FATAL: binary is not fully static"
+              exit 1
+            fi
+          fi
+          ls -lh openlist-arm64
+      - name: Verify binary
+        run: |
+          test -s openlist-arm64 || { echo "FATAL: openlist-arm64 not produced"; exit 1; }
+          chmod +x openlist-arm64
+          file openlist-arm64
+          ls -lh openlist-arm64
+          timeout 10 ./openlist-arm64 version || true
+      - name: UPX compress (optional)
+        if: ${{ inputs.compress == 'true' }}
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/upx.tar.xz \
+            https://github.com/upx/upx/releases/download/v5.0.1/upx-5.0.1-amd64_linux.tar.xz
+          mkdir -p /tmp/upx && tar -xJf /tmp/upx.tar.xz -C /tmp/upx --strip-components=1
+          chmod +x /tmp/upx/upx
+          /tmp/upx/upx --best --lzma openlist-arm64
+          ls -lh openlist-arm64
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.event.inputs.version }}
+          files: openlist-arm64
+          tag_name: ${{ github.event.inputs.version }}
+          generate_release_notes: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openlist-arm64
+          path: openlist-arm64
+          retention-days: 90
